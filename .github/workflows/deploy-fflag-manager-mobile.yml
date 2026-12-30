@@ -1,0 +1,46 @@
+name: Deploy FFlag Manager Mobile
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "FFlag-Manager-Mobile-v1.0.1.zip"
+      - ".github/workflows/deploy-fflag-manager-mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract and validate app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          unzip -q FFlag-Manager-Mobile-v1.0.1.zip -d site
+          test -f site/fflag-manager-mobile/index.html
+          test -f site/fflag-manager-mobile/app.js
+          test -f site/fflag-manager-mobile/data/fflags.json
+          echo "App bundle validated."
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/fflag-manager-mobile
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
