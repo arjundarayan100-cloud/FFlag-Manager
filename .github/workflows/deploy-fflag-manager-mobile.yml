@@ -33,8 +33,10 @@ jobs:
           unzip -q FFlag-Manager-Mobile-v1.0.1.zip -d site
           test -f site/fflag-manager-mobile/index.html
           test -f site/fflag-manager-mobile/app.js
-          test -f site/fflag-manager-mobile/data/fflags.json
-          echo "App bundle validated."
+          test -f site/fflag-manager-mobile/style.css
+          test -f site/fflag-manager-mobile/manifest.webmanifest
+          test -f site/fflag-manager-mobile/icons/icon.svg
+          echo "App bundle validated. The flag name library downloads on first launch."
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
