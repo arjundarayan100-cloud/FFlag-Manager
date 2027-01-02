@@ -1,6 +1,7 @@
 package com.fflagmanager.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -9,6 +10,7 @@ import android.content.ServiceConnection;
 import android.os.IBinder;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -35,6 +37,11 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 
 import rikka.shizuku.Shizuku;
 
@@ -90,15 +97,34 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         LinearLayout actionBar = new LinearLayout(this);
-        actionBar.setGravity(Gravity.CENTER);
-        actionBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        actionBar.setOrientation(LinearLayout.VERTICAL);
+        actionBar.setGravity(Gravity.CENTER_HORIZONTAL);
+        actionBar.setPadding(dp(12), dp(7), dp(12), dp(9));
         actionBar.setBackgroundColor(Color.rgb(18, 20, 27));
+
         Button applyButton = new Button(this);
-        applyButton.setText("Apply FFlags with Shizuku");
+        applyButton.setText("Import & Stage FFlags JSON");
         applyButton.setAllCaps(false);
         applyButton.setOnClickListener(v -> requestShizukuThenPick());
         actionBar.addView(applyButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)));
+
+        Button rocketButton = new Button(this);
+        rocketButton.setText("🚀  Launch Roblox");
+        rocketButton.setTextSize(16);
+        rocketButton.setAllCaps(false);
+        rocketButton.setTextColor(Color.WHITE);
+        rocketButton.setContentDescription("Launch an installed Roblox app");
+        android.graphics.drawable.GradientDrawable rocketBackground =
+                new android.graphics.drawable.GradientDrawable();
+        rocketBackground.setColor(Color.rgb(105, 75, 245));
+        rocketBackground.setCornerRadius(dp(28));
+        rocketButton.setBackground(rocketBackground);
+        rocketButton.setOnClickListener(v -> onRocketPressed());
+        LinearLayout.LayoutParams rocketParams = new LinearLayout.LayoutParams(dp(220), dp(54));
+        rocketParams.topMargin = dp(5);
+        actionBar.addView(rocketButton, rocketParams);
+
         FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         root.addView(actionBar, barParams);
@@ -167,6 +193,93 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private void onRocketPressed() {
+        boolean staged = getSharedPreferences("fflag_manager", MODE_PRIVATE)
+                .getBoolean("config_staged", false);
+        if (staged) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Launch Roblox?")
+                    .setMessage("A JSON file was staged in Android's temporary folder. Roblox may not read it from there, and only flags Roblox permits will be recognised.")
+                    .setPositiveButton("Continue", (dialog, which) -> chooseAndLaunchRoblox())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle("No FFlag JSON staged")
+                    .setMessage("Import and stage a JSON file first. You can also open Roblox without a staged file.")
+                    .setPositiveButton("Import JSON", (dialog, which) -> requestShizukuThenPick())
+                    .setNegativeButton("Launch Roblox anyway", (dialog, which) -> chooseAndLaunchRoblox())
+                    .show();
+        }
+    }
+
+    private static class RobloxTarget {
+        final String label;
+        final String packageName;
+
+        RobloxTarget(String label, String packageName) {
+            this.label = label;
+            this.packageName = packageName;
+        }
+    }
+
+    private void chooseAndLaunchRoblox() {
+        List<RobloxTarget> targets = new ArrayList<>();
+        PackageManager manager = getPackageManager();
+        try {
+            List<ApplicationInfo> installed = manager.getInstalledApplications(PackageManager.GET_META_DATA);
+            for (ApplicationInfo info : installed) {
+                String packageName = info.packageName == null ? "" : info.packageName;
+                String label = String.valueOf(manager.getApplicationLabel(info));
+                String lowerPackage = packageName.toLowerCase(Locale.ROOT);
+                String lowerLabel = label.toLowerCase(Locale.ROOT);
+                if (!lowerPackage.contains("roblox") && !lowerLabel.contains("roblox")) continue;
+                if (manager.getLaunchIntentForPackage(packageName) == null) continue;
+                targets.add(new RobloxTarget(label, packageName));
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "Could not scan installed apps: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Collections.sort(targets, Comparator.comparing(target -> target.label.toLowerCase(Locale.ROOT)));
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "No launchable Roblox app was found. Install Roblox first.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (targets.size() == 1) {
+            openRobloxTarget(targets.get(0));
+            return;
+        }
+
+        String[] labels = new String[targets.size()];
+        for (int i = 0; i < targets.size(); i++) {
+            labels[i] = targets.get(i).label + " (" + targets.get(i).packageName + ")";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Choose Roblox")
+                .setItems(labels, (dialog, which) -> openRobloxTarget(targets.get(which)))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openRobloxTarget(RobloxTarget target) {
+        try {
+            Intent launchIntent = getPackageManager().getLaunchIntentForPackage(target.packageName);
+            if (launchIntent == null) {
+                Toast.makeText(this, "That Roblox app cannot be launched.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launchIntent);
+        } catch (Exception error) {
+            Toast.makeText(this, "Could not open " + target.label + ": " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void requestShizukuThenPick() {
         if (!Shizuku.pingBinder()) {
             Toast.makeText(this, "Start Shizuku first, then return to FFlag Manager.", Toast.LENGTH_LONG).show();
@@ -230,9 +343,15 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 boolean written = flagWriter.writeConfig(json);
-                runOnUiThread(() -> Toast.makeText(this, written
-                        ? "JSON staged at /data/local/tmp/ClientAppSettings.json. Roblox loading is not verified."
-                        : "Shizuku could not write the config file.", Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    if (written) {
+                        getSharedPreferences("fflag_manager", MODE_PRIVATE)
+                                .edit().putBoolean("config_staged", true).apply();
+                    }
+                    Toast.makeText(this, written
+                            ? "JSON staged. Roblox may not load it from this temporary folder."
+                            : "Shizuku could not write the config file.", Toast.LENGTH_LONG).show();
+                });
             } catch (Exception error) {
                 runOnUiThread(() -> Toast.makeText(this,
                         "Apply failed: " + error.getMessage(), Toast.LENGTH_LONG).show());
