@@ -1,5 +1,9 @@
 # FFlag Manager Mobile
 
+## Android 1.1.0
+
+The Android build includes an optional Shizuku-assisted JSON staging action. It writes a selected, validated JSON object to `/data/local/tmp/ClientAppSettings.json`. This only stages the file; it does not verify that Roblox reads it or that any flag takes effect.
+
 A touch-first mobile web companion for managing FastFlag configuration files.
 
 ## Publish the app
