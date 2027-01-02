@@ -3,6 +3,10 @@ plugins {
 }
 
 android {
+    buildFeatures {
+        aidl = true
+    }
+
     namespace = "com.fflagmanager.mobile"
     compileSdk = 36
 
