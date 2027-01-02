@@ -14,8 +14,8 @@ android {
         applicationId = "com.fflagmanager.mobile"
         minSdk = 24
         targetSdk = 36
-        versionCode = 102
-        versionName = "1.1.0"
+        versionCode = 103
+        versionName = "1.2.0"
     }
 
     compileOptions {
