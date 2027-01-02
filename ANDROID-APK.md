@@ -16,11 +16,12 @@ The APK is a debug-signed test build. It can be installed directly, but it is no
 - Android file picker for importing JSON.
 - Android save dialog for exporting JSON and backups.
 - Android clipboard integration.
-- Flag-name library loads from its upstream source the first time the app is online.
+- Bottom-centre rocket button that detects installed, launcher-visible Roblox variants and opens the selected app.
+- Shizuku JSON staging to `/data/local/tmp/ClientAppSettings.json`.
 
 ## Current limits
 
-This app does not read Roblox process memory, modify Roblox private app storage, inject flags into a running game, or claim that exported JSON has been applied. The Dumper panel remains informational. Direct application of flags to Roblox on Android is not included.
+This app does not read Roblox process memory, modify Roblox private app storage, or inject flags into a running game. The rocket button launches Roblox; it does not make Roblox consume the staged file. Android Roblox may ignore the file in `/data/local/tmp`, and Roblox only recognises locally configurable flags that it permits. Direct application of flags to Roblox's private app storage is not included.
 
 ## License and attribution
 
