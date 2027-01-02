@@ -10,8 +10,8 @@ android {
         applicationId = "com.fflagmanager.mobile"
         minSdk = 24
         targetSdk = 36
-        versionCode = 101
-        versionName = "1.0.1"
+        versionCode = 102
+        versionName = "1.1.0"
     }
 
     compileOptions {
@@ -22,4 +22,6 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 }
