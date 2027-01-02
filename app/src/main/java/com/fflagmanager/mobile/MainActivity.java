@@ -4,12 +4,14 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.os.IBinder;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.Base64;
 import android.view.Gravity;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -28,6 +30,8 @@ import androidx.webkit.WebViewClientCompat;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -48,6 +52,19 @@ public class MainActivity extends Activity {
     private String pendingExportContent;
     private String pendingExportMime = "application/json";
     private String pendingExportName = "fflag-export.json";
+    private String pendingConfigJson;
+    private IFlagWriter flagWriter;
+    private boolean userServiceBound;
+    private final Shizuku.UserServiceArgs userServiceArgs = new Shizuku.UserServiceArgs(
+            new ComponentName("com.fflagmanager.mobile", FlagWriterService.class.getName()))
+            .daemon(false).processNameSuffix("flagwriter").version(1);
+    private final ServiceConnection userServiceConnection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            flagWriter = IFlagWriter.Stub.asInterface(binder);
+            writePendingConfig();
+        }
+        @Override public void onServiceDisconnected(ComponentName name) { flagWriter = null; }
+    };
 
     private final Shizuku.OnRequestPermissionResultListener permissionListener =
             (requestCode, grantResult) -> {
@@ -174,34 +191,53 @@ public class MainActivity extends Activity {
 
     private void stageFlagsFile(Uri uri) {
         new Thread(() -> {
-            try {
-                String json;
-                try (InputStream input = getContentResolver().openInputStream(uri);
-                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                    if (input == null) throw new IllegalStateException("Unable to read selected file");
-                    byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-                    json = output.toString("UTF-8");
-                }
+            try (InputStream input = getContentResolver().openInputStream(uri);
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                if (input == null) throw new IllegalStateException("Unable to read selected file");
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                String json = output.toString("UTF-8");
                 JSONObject parsed = new JSONObject(json);
                 if (parsed.length() == 0) throw new IllegalArgumentException("The JSON object is empty");
-                String encoded = Base64.encodeToString(json.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-                String command = "mkdir -p /data/local/tmp && printf '%s' '" + encoded
-                        + "' | base64 -d > /data/local/tmp/ClientAppSettings.json"
-                        + " && chmod 644 /data/local/tmp/ClientAppSettings.json"
-                        + " && test -s /data/local/tmp/ClientAppSettings.json";
-                Process process = Shizuku.newProcess(new String[]{"sh", "-c", command}, null, null);
-                int exit = process.waitFor();
-                if (exit != 0) throw new IllegalStateException("Shizuku could not write the file (exit " + exit + ")");
-                runOnUiThread(() -> Toast.makeText(this,
-                        "Config staged at /data/local/tmp/ClientAppSettings.json. Roblox loading is not verified.",
-                        Toast.LENGTH_LONG).show());
+                pendingConfigJson = json;
+                runOnUiThread(this::bindFlagWriter);
             } catch (Exception error) {
                 runOnUiThread(() -> Toast.makeText(this,
                         "Apply failed: " + error.getMessage(), Toast.LENGTH_LONG).show());
             }
-        }, "fflag-file-writer").start();
+        }, "fflag-file-reader").start();
+    }
+
+    private void bindFlagWriter() {
+        if (flagWriter != null) {
+            writePendingConfig();
+            return;
+        }
+        try {
+            userServiceBound = true;
+            Shizuku.bindUserService(userServiceArgs, userServiceConnection);
+        } catch (Exception error) {
+            userServiceBound = false;
+            Toast.makeText(this, "Could not connect to Shizuku service: " + error.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writePendingConfig() {
+        if (flagWriter == null || pendingConfigJson == null) return;
+        final String json = pendingConfigJson;
+        pendingConfigJson = null;
+        new Thread(() -> {
+            try {
+                boolean written = flagWriter.writeConfig(json);
+                runOnUiThread(() -> Toast.makeText(this, written
+                        ? "JSON staged at /data/local/tmp/ClientAppSettings.json. Roblox loading is not verified."
+                        : "Shizuku could not write the config file.", Toast.LENGTH_LONG).show());
+            } catch (Exception error) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Apply failed: " + error.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }, "fflag-config-writer").start();
     }
 
     private class AndroidBridge {
@@ -282,6 +318,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener);
+        if (userServiceBound) {
+            try { Shizuku.unbindUserService(userServiceArgs, userServiceConnection, true); }
+            catch (Exception ignored) { }
+        }
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidBridge");
             webView.stopLoading();
